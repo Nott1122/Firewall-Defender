@@ -1,0 +1,494 @@
+<!DOCTYPE html>
+<html lang="pt-br">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no, viewport-fit=cover">
+    <title>☠️ Firewall Defender</title>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+        body {
+            background: #0a0f0a;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            height: 100vh;
+            height: 100dvh;
+            font-family: 'Courier New', monospace;
+            touch-action: none;
+            user-select: none;
+            -webkit-user-select: none;
+            overflow: hidden;
+        }
+        #game-container {
+            position: relative;
+            width: 100%;
+            max-width: 480px;
+            height: 85vh;
+            height: 85dvh;
+            background: #0c0c0c;
+            border: 3px solid #00ff41;
+            box-shadow: 0 0 30px rgba(0, 255, 65, 0.4);
+            border-radius: 10px;
+            overflow: hidden;
+            display: flex;
+            flex-direction: column;
+            margin: auto;
+        }
+        canvas {
+            display: block;
+            width: 100%;
+            height: 100%;
+            background: #0c0c0c;
+        }
+        .ui-overlay {
+            position: absolute;
+            top: 10px;
+            left: 0;
+            width: 100%;
+            padding: 0 12px;
+            display: flex;
+            justify-content: space-between;
+            color: #00ff41;
+            font-size: 1rem;
+            pointer-events: none;
+            z-index: 10;
+        }
+        .health-bar {
+            position: absolute;
+            bottom: 20px;
+            left: 15px;
+            right: 15px;
+            height: 10px;
+            background: #333;
+            border-radius: 5px;
+            overflow: hidden;
+            z-index: 10;
+        }
+        .health-fill {
+            height: 100%;
+            width: 100%;
+            background: #00ff41;
+            transition: width 0.2s;
+        }
+
+        /* Caixa de mensagem */
+        .message {
+            position: absolute;
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -50%);
+            background: rgba(0,0,0,0.92);
+            border: 1px solid #00ff41;
+            padding: 25px 20px;
+            color: #00ff41;
+            border-radius: 8px;
+            z-index: 20;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            gap: 15px;
+            width: 280px;
+            max-width: 90%;
+            box-sizing: border-box;
+        }
+
+        /* Container do título: centraliza o texto, caveira como elemento absoluto à esquerda */
+        .title-block {
+            position: relative;
+            display: flex;
+            justify-content: center;
+            width: 100%;
+        }
+
+        .skull {
+            position: absolute;
+            left: 0;
+            top: 50%;
+            transform: translateY(-50%);
+            font-size: 1.8rem;
+            line-height: 1;
+            color: #bfff00;
+            text-shadow: 0 0 8px #bfff00;
+        }
+
+        .title-text {
+            font-size: 1.4rem;
+            font-weight: bold;
+            line-height: 1.3;
+            text-align: left;
+            white-space: nowrap;
+            color: #00ff41;
+            text-shadow: 0 0 5px #00ff41;
+            /* Centraliza o bloco de texto, ignorando a caveira */
+            margin: 0 auto;
+        }
+
+        .message p {
+            font-size: 0.9rem;
+            color: #aaa;
+            margin: 0;
+            text-align: center;
+            line-height: 1.4;
+            width: 100%;
+        }
+        .btn {
+            background: #00ff41;
+            color: #0c0c0c;
+            border: none;
+            padding: 10px 24px;
+            font-size: 1rem;
+            font-weight: bold;
+            font-family: inherit;
+            border-radius: 4px;
+            cursor: pointer;
+            transition: background 0.2s;
+            text-transform: uppercase;
+            width: auto;
+            align-self: center;
+        }
+        .btn:hover {
+            background: #00cc33;
+        }
+        .hidden {
+            display: none;
+        }
+    </style>
+</head>
+<body>
+    <div id="game-container">
+        <canvas id="gameCanvas"></canvas>
+        <div class="ui-overlay">
+            <span>🔥 <span id="scoreDisplay">0</span></span>
+            <span>🌊 <span id="waveDisplay">1</span></span>
+        </div>
+        <div class="health-bar">
+            <div class="health-fill" id="healthFill"></div>
+        </div>
+        <div class="message" id="startMessage">
+            <div class="title-block">
+                <span class="skull">☠️</span>
+                <div class="title-text">FIREWALL<br>DEFENDER</div>
+            </div>
+            <p>Toque/clique nas caveiras para detoná-las!<br>Proteja o servidor.</p>
+            <button class="btn" id="startBtn">INICIAR</button>
+        </div>
+        <div class="message hidden" id="gameOverMessage">
+            <h2>💀 SERVIDOR CAIU</h2>
+            <p id="finalScoreText"></p>
+            <button class="btn" id="restartBtn">REINICIAR</button>
+        </div>
+    </div>
+
+    <script>
+        (function() {
+            const canvas = document.getElementById('gameCanvas');
+            const ctx = canvas.getContext('2d');
+            const container = document.getElementById('game-container');
+            const scoreDisplay = document.getElementById('scoreDisplay');
+            const waveDisplay = document.getElementById('waveDisplay');
+            const healthFill = document.getElementById('healthFill');
+            const startMessage = document.getElementById('startMessage');
+            const gameOverMessage = document.getElementById('gameOverMessage');
+            const finalScoreText = document.getElementById('finalScoreText');
+            const startBtn = document.getElementById('startBtn');
+            const restartBtn = document.getElementById('restartBtn');
+
+            let audioCtx = null;
+            function ensureAudio() {
+                if (!audioCtx) {
+                    audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+                }
+                if (audioCtx.state === 'suspended') audioCtx.resume();
+            }
+
+            function playHitSound() {
+                if (!audioCtx) return;
+                const now = audioCtx.currentTime;
+                const osc = audioCtx.createOscillator();
+                const gain = audioCtx.createGain();
+                osc.type = 'square';
+                osc.frequency.setValueAtTime(800, now);
+                osc.frequency.exponentialRampToValueAtTime(200, now + 0.08);
+                gain.gain.setValueAtTime(0.15, now);
+                gain.gain.exponentialRampToValueAtTime(0.001, now + 0.08);
+                osc.connect(gain);
+                gain.connect(audioCtx.destination);
+                osc.start(now);
+                osc.stop(now + 0.08);
+            }
+
+            function playExplosionSound() {
+                if (!audioCtx) return;
+                const now = audioCtx.currentTime;
+                const bufferSize = Math.floor(audioCtx.sampleRate * 0.15);
+                const buffer = audioCtx.createBuffer(1, bufferSize, audioCtx.sampleRate);
+                const data = buffer.getChannelData(0);
+                for (let i = 0; i < bufferSize; i++) {
+                    data[i] = (Math.random() * 2 - 1) * (1 - i / bufferSize);
+                }
+                const noise = audioCtx.createBufferSource();
+                noise.buffer = buffer;
+                const gain = audioCtx.createGain();
+                gain.gain.setValueAtTime(0.2, now);
+                gain.gain.exponentialRampToValueAtTime(0.001, now + 0.15);
+                const filter = audioCtx.createBiquadFilter();
+                filter.type = 'lowpass';
+                filter.frequency.setValueAtTime(3000, now);
+                noise.connect(filter);
+                filter.connect(gain);
+                gain.connect(audioCtx.destination);
+                noise.start(now);
+                noise.stop(now + 0.15);
+            }
+
+            function playGameOverSound() {
+                if (!audioCtx) return;
+                const now = audioCtx.currentTime;
+                const osc = audioCtx.createOscillator();
+                const gain = audioCtx.createGain();
+                osc.type = 'sawtooth';
+                osc.frequency.setValueAtTime(400, now);
+                osc.frequency.exponentialRampToValueAtTime(50, now + 0.5);
+                gain.gain.setValueAtTime(0.2, now);
+                gain.gain.exponentialRampToValueAtTime(0.001, now + 0.5);
+                osc.connect(gain);
+                gain.connect(audioCtx.destination);
+                osc.start(now);
+                osc.stop(now + 0.5);
+            }
+
+            let W, H;
+            let gameState = 'idle';
+            let score = 0;
+            let wave = 1;
+            let health = 100;
+            let invaders = [];
+            let particles = [];
+            let spawnTimer = 0;
+            let spawnDelay = 45;
+
+            function updateCanvasSize() {
+                const rect = container.getBoundingClientRect();
+                W = canvas.width = rect.width;
+                H = canvas.height = rect.height;
+            }
+
+            if (window.ResizeObserver) {
+                const observer = new ResizeObserver(() => updateCanvasSize());
+                observer.observe(container);
+            } else {
+                window.addEventListener('resize', updateCanvasSize);
+                window.addEventListener('orientationchange', () => setTimeout(updateCanvasSize, 50));
+            }
+            updateCanvasSize();
+
+            class Invader {
+                constructor(x, y) {
+                    this.x = x;
+                    this.y = y;
+                    this.radius = 20 + Math.random() * 10;
+                    this.speed = 0.8 + Math.random() * 1.2 + wave * 0.1;
+                    this.active = true;
+                    this.poisonColor = '#bfff00';
+                }
+                update() {
+                    this.y += this.speed;
+                    if (this.y > H - 30) {
+                        this.active = false;
+                        health = Math.max(0, health - 8);
+                        if (health <= 0) {
+                            ensureAudio();
+                            playGameOverSound();
+                            endGame();
+                        }
+                    }
+                }
+                draw(ctx) {
+                    ctx.save();
+                    ctx.shadowColor = this.poisonColor;
+                    ctx.shadowBlur = 15;
+                    ctx.font = `${this.radius * 2.2}px "Segoe UI Emoji", "Apple Color Emoji", system-ui, monospace`;
+                    ctx.textAlign = 'center';
+                    ctx.textBaseline = 'middle';
+                    ctx.fillText('☠️', this.x, this.y);
+                    ctx.restore();
+                }
+            }
+
+            class Particle {
+                constructor(x, y) {
+                    this.x = x;
+                    this.y = y;
+                    this.vx = (Math.random() - 0.5) * 4;
+                    this.vy = (Math.random() - 0.5) * 4 - 1;
+                    this.life = 1.0;
+                    this.decay = 0.02 + Math.random() * 0.03;
+                    this.color = '#bfff00';
+                }
+                update() {
+                    this.x += this.vx;
+                    this.y += this.vy;
+                    this.life -= this.decay;
+                }
+                draw(ctx) {
+                    ctx.save();
+                    ctx.globalAlpha = this.life;
+                    ctx.fillStyle = this.color;
+                    ctx.beginPath();
+                    ctx.arc(this.x, this.y, 2.5, 0, 2 * Math.PI);
+                    ctx.fill();
+                    ctx.restore();
+                }
+                isDead() { return this.life <= 0; }
+            }
+
+            function spawnInvader() {
+                const x = 20 + Math.random() * (W - 40);
+                invaders.push(new Invader(x, -15));
+            }
+
+            function destroyInvader(invader) {
+                if (!invader.active) return;
+                invader.active = false;
+                score += 10;
+                for (let i = 0; i < 8; i++) {
+                    particles.push(new Particle(invader.x, invader.y));
+                }
+                ensureAudio();
+                playHitSound();
+                playExplosionSound();
+            }
+
+            function endGame() {
+                gameState = 'over';
+                gameOverMessage.classList.remove('hidden');
+                finalScoreText.textContent = `Pontuação: ${score} | Wave: ${wave}`;
+            }
+
+            function resetGame() {
+                score = 0;
+                wave = 1;
+                health = 100;
+                invaders = [];
+                particles = [];
+                spawnTimer = 0;
+                spawnDelay = 45;
+                updateUI();
+            }
+
+            function updateUI() {
+                scoreDisplay.textContent = score;
+                waveDisplay.textContent = wave;
+                healthFill.style.width = health + '%';
+            }
+
+            function handleInteraction(e) {
+                if (gameState !== 'playing') return;
+                e.preventDefault();
+                ensureAudio();
+                const rect = canvas.getBoundingClientRect();
+                const scaleX = W / rect.width;
+                const scaleY = H / rect.height;
+                let clientX, clientY;
+
+                if (e.touches) {
+                    clientX = e.touches[0].clientX;
+                    clientY = e.touches[0].clientY;
+                } else {
+                    clientX = e.clientX;
+                    clientY = e.clientY;
+                }
+
+                const canvasX = (clientX - rect.left) * scaleX;
+                const canvasY = (clientY - rect.top) * scaleY;
+
+                for (let inv of invaders) {
+                    const dx = inv.x - canvasX;
+                    const dy = inv.y - canvasY;
+                    const dist = Math.sqrt(dx * dx + dy * dy);
+                    if (dist < inv.radius + 12) {
+                        destroyInvader(inv);
+                        break;
+                    }
+                }
+            }
+
+            canvas.addEventListener('click', handleInteraction);
+            canvas.addEventListener('touchstart', handleInteraction, { passive: false });
+
+            function startGame() {
+                ensureAudio();
+                gameState = 'playing';
+                startMessage.classList.add('hidden');
+                gameOverMessage.classList.add('hidden');
+                resetGame();
+            }
+
+            startBtn.addEventListener('click', startGame);
+            restartBtn.addEventListener('click', startGame);
+
+            function update() {
+                if (gameState !== 'playing') return;
+
+                spawnTimer++;
+                const currentDelay = Math.max(18, spawnDelay - wave * 2);
+                if (spawnTimer >= currentDelay) {
+                    spawnTimer = 0;
+                    spawnInvader();
+                }
+
+                invaders.forEach(i => i.update());
+                invaders = invaders.filter(i => i.active);
+
+                particles.forEach(p => p.update());
+                particles = particles.filter(p => !p.isDead());
+
+                if (invaders.length === 0 && particles.length === 0) {
+                    wave++;
+                    health = Math.min(100, health + 15);
+                    for (let i = 0; i < 4 + wave; i++) spawnInvader();
+                }
+
+                updateUI();
+            }
+
+            function draw() {
+                ctx.clearRect(0, 0, W, H);
+                ctx.fillStyle = '#0c0c0c';
+                ctx.fillRect(0, 0, W, H);
+                ctx.fillStyle = '#0f0f0f';
+                for (let y = 0; y < H; y += 25) {
+                    ctx.fillRect(0, y, W, 1);
+                }
+
+                const barHeight = 25;
+                ctx.fillStyle = '#00ff4115';
+                ctx.fillRect(0, H - barHeight, W, barHeight);
+                ctx.strokeStyle = '#00ff41';
+                ctx.lineWidth = 2;
+                ctx.strokeRect(0, H - barHeight, W, barHeight);
+                ctx.font = 'bold 12px monospace';
+                ctx.fillStyle = '#00ff41';
+                ctx.textAlign = 'center';
+                ctx.fillText('🛡️ SERVER', W/2, H - 8);
+
+                invaders.forEach(i => i.draw(ctx));
+                particles.forEach(p => p.draw(ctx));
+            }
+
+            function gameLoop() {
+                update();
+                draw();
+                requestAnimationFrame(gameLoop);
+            }
+
+            gameLoop();
+        })();
+    </script>
+</body>
+</html>
